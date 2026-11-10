@@ -1,0 +1,9 @@
+{
+  "features": ["hive_temp", "hive_humidity"],
+  "classes": ["ideal", "non_ideal"],
+  "nodes": [
+    { "feature": 0, "threshold": 27.5, "left": 1, "right": 2, "value": [730, 365] },
+    { "feature": -2, "threshold": -2, "left": -1, "right": -1, "value": [0, 365] },
+    { "feature": -2, "threshold": -2, "left": -1, "right": -1, "value": [730, 0] }
+  ]
+}

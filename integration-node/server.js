@@ -2,10 +2,21 @@ const express = require("express");
 const QRCode = require("qrcode");
 const { provider, contract } = require("./common");
 
-const PUBLIC_URL = process.env.PUBLIC_URL || "http://127.0.0.1:8000";
+const os = require("os");
+const lanIps = [];
+for (const list of Object.values(os.networkInterfaces())) {
+  for (const i of list || []) {
+    if (i.family === "IPv4" && !i.internal && !i.address.startsWith("169.254")) lanIps.push(i.address);
+  }
+}
+// uses this laptop's current network address; set PUBLIC_URL_OVERRIDE in .env only if the wrong one is picked
+const PUBLIC_URL = process.env.PUBLIC_URL_OVERRIDE || `http://${lanIps[0] || "127.0.0.1"}:8000`;
+
+
 const app = express();
 app.use(express.urlencoded({ extended: false }));
 app.use("/gateway", require("./gateway"));
+app.use("/", require("./monitor"));
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));   // contract text is untrusted
@@ -132,9 +143,107 @@ app.post("/check/:id", wrap(async (req, res) => {
     <p>Our records show this jar's code was already used on ${day(claimedAt)}. If that wasn't you, this jar may have been opened or its code copied. Please be cautious.</p></div>${back}`));
 }));
 
+
+// INDIVIDUAL JAR QR
+app.get("/jar/:code", wrap(async (req, res) => {
+  const code = String(req.params.code).trim().toUpperCase();
+
+  const [registered, claimed, claimedAt, batchId] =
+    await contract.getJarStatus(code);
+
+  if (!registered) {
+    return res.status(404).send(page(
+      `<div class="card warn"><h3>Jar not found</h3>
+      <p>This jar code is not registered on the blockchain.</p></div>`
+    ));
+  }
+
+  const d = await readBatch(batchId);
+  if (!d) {
+    return res.status(404).send("Batch record not found");
+  }
+
+  const lab = d.lab
+    ? `<p>Lab result: <b>${d.lab.passed ? "Passed" : "Did not pass"}</b></p>
+       <p>Report fingerprint: ${esc(d.lab.reportHash)}</p>`
+    : `<p>No lab report recorded.</p>`;
+
+  const status = claimed
+    ? `<p class="note">This jar code was previously used on ${day(claimedAt)}.</p>`
+    : `<p class="note">This jar code has not yet been used.</p>`;
+
+  res.send(page(`
+    <div class="card">
+      <h3>Individual Jar Record</h3>
+      <p>Jar Code: <b>${esc(code)}</b></p>
+      <p>Parent Batch: <b>${esc(d.batchId)}</b></p>
+      <p>Beekeeper: ${esc(d.beekeeper)}</p>
+      <p>Hive: ${esc(d.hiveId)}</p>
+      <p>Location: ${esc(d.location)}</p>
+      <p>Harvest Date: ${day(d.harvestDate)}</p>
+      <p>Batch Quantity: ${d.quantity}</p>
+      <p>Batch Status: ${esc(d.status)}</p>
+    </div>
+    <div class="card">
+      <h3>Lab Report</h3>${lab}
+    </div>
+    <div class="card">
+      <h3>Jar Verification</h3>
+      ${status}
+      ${!claimed ? `<form method="post" action="/jar/${encodeURIComponent(code)}/claim">
+        <button type="submit">Verify This Jar</button>
+      </form>` : ""}
+    </div>
+  `));
+}));
+
+app.post("/jar/:code/claim", wrap(async (req, res) => {
+  const code = String(req.params.code).trim().toUpperCase();
+
+  const [registered, claimed, claimedAt] =
+    await contract.getJarStatus(code);
+
+  if (!registered) {
+    return res.status(404).send(page(
+      `<div class="card warn"><h3>Jar code not found</h3></div>`
+    ));
+  }
+
+  if (claimed) {
+    return res.send(page(
+      `<div class="card warn"><h3>Already used</h3>
+      <p>This code was used on ${day(claimedAt)}.</p></div>
+      <p><a href="/jar/${encodeURIComponent(code)}">Back to jar record</a></p>`
+    ));
+  }
+
+  const relayer = await provider.getSigner(6);
+  await (await contract.connect(relayer).claimJar(code)).wait();
+
+  res.redirect(`/jar/${encodeURIComponent(code)}`);
+}));
+
+// Generate a QR image for one registered jar
+app.get("/jar-qr/:code", wrap(async (req, res) => {
+  const code = String(req.params.code).trim().toUpperCase();
+  const [registered] = await contract.getJarStatus(code);
+
+  if (!registered) {
+    return res.status(404).send("Jar code not found");
+  }
+
+  const url = `${PUBLIC_URL}/jar/${encodeURIComponent(code)}`;
+  res.type("png").send(await QRCode.toBuffer(url));
+}));
+
+
 app.get("/qr/:id", wrap(async (req, res) => {
   if (!(await readBatch(req.params.id))) return res.status(404).send("Batch not found");
   res.type("png").send(await QRCode.toBuffer(`${PUBLIC_URL}/verify/${encodeURIComponent(req.params.id)}`));
 }));
 
-app.listen(8000, "0.0.0.0", () => console.log("Records server on http://0.0.0.0:8000"));
+app.listen(8000, "0.0.0.0", () => {
+  console.log("Records server on http://0.0.0.0:8000");
+  console.log("This laptop's addresses:", lanIps.join(", ") || "none found");
+  console.log("QR codes will open: " + PUBLIC_URL + "/verify/<batch>");
+});

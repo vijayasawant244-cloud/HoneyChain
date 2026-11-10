@@ -9,3 +9,28 @@ blockchain/types/
 ai/knowledge_base/*.json
 ai/knowledge_base/*.pdf
 ai/knowledge_base/*.txt
+# Agent memory database
+*.db
+
+# Virtual environments
+.venv/
+.venv-*/
+venv/
+
+# Temporary and backup files
+*.backup
+*.before*
+*.patch
+*.tmp
+
+# Generated QR images
+integration-node/*.png
+
+# Test output
+ai/agent/test_results.txt
+
+data/
+
+!ai/condition_model.joblib
+
+*.pre_encoding_fix

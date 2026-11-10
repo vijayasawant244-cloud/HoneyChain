@@ -11,6 +11,7 @@
   "license": "ISC",
   "type": "module",
   "devDependencies": {
+    "@nomicfoundation/edr-win32-x64-msvc": "^0.24.0",
     "@nomicfoundation/hardhat-ethers": "^4.1.0",
     "@nomicfoundation/hardhat-toolbox-mocha-ethers": "^3.0.7",
     "@types/node": "^22.20.2",
